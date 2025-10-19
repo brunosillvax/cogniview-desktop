@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CogniView - Seleção de Área</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      background: rgba(0, 0, 0, 0.3);
+      cursor: crosshair;
+      user-select: none;
+      overflow: hidden;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    
+    .overlay-container {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+    }
+    
+    .selection-box {
+      position: absolute;
+      border: 2px solid #3b82f6;
+      background: rgba(59, 130, 246, 0.1);
+      pointer-events: none;
+      box-shadow: 0 0 0 1px rgba(59, 130, 246, 0.3);
+    }
+    
+    .instructions {
+      position: fixed;
+      top: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.8);
+      color: white;
+      padding: 12px 24px;
+      border-radius: 8px;
+      font-size: 14px;
+      font-weight: 500;
+      z-index: 1000;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    
+    .controls {
+      position: fixed;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 12px;
+      z-index: 1000;
+    }
+    
+    .btn {
+      background: rgba(0, 0, 0, 0.8);
+      color: white;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      padding: 10px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+      transition: all 0.2s ease;
+      backdrop-filter: blur(10px);
+    }
+    
+    .btn:hover {
+      background: rgba(0, 0, 0, 0.9);
+      border-color: rgba(255, 255, 255, 0.3);
+    }
+    
+    .btn.secondary {
+      background: rgba(107, 114, 128, 0.8);
+    }
+    
+    .btn.secondary:hover {
+      background: rgba(107, 114, 128, 0.9);
+    }
+    
+    .btn.primary {
+      background: rgba(59, 130, 246, 0.8);
+      border-color: rgba(59, 130, 246, 0.5);
+    }
+    
+    .btn.primary:hover {
+      background: rgba(59, 130, 246, 0.9);
+    }
+    
+    .dimensions {
+      position: fixed;
+      top: 20px;
+      right: 20px;
+      background: rgba(0, 0, 0, 0.8);
+      color: white;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      z-index: 1000;
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    
+    .magnifier {
+      position: fixed;
+      width: 200px;
+      height: 200px;
+      border: 2px solid #3b82f6;
+      border-radius: 50%;
+      pointer-events: none;
+      z-index: 1000;
+      overflow: hidden;
+      background: white;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+    }
+    
+    .magnifier-canvas {
+      width: 100%;
+      height: 100%;
+      transform: scale(2);
+      transform-origin: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="overlay-container">
+    <div class="instructions">
+      🎯 Arraste para selecionar a área que deseja analisar
+    </div>
+    
+    <div class="dimensions" id="dimensions">
+      0 x 0 px
+    </div>
+    
+    <div class="controls">
+      <button class="btn secondary" onclick="cancelSelection()">❌ Cancelar (ESC)</button>
+      <button class="btn primary" onclick="captureFullScreen()">📸 Capturar Tela Inteira</button>
+    </div>
+    
+    <div class="magnifier" id="magnifier" style="display: none;">
+      <canvas class="magnifier-canvas" id="magnifierCanvas"></canvas>
+    </div>
+  </div>
+
+  <script>
+    let isSelecting = false
+    let startX = 0
+    let startY = 0
+    let selectionBox = null
+    let magnifier = null
+    let magnifierCanvas = null
+    let magnifierCtx = null
+
+    // Inicializar elementos
+    function initElements() {
+      selectionBox = document.createElement('div')
+      selectionBox.className = 'selection-box'
+      document.querySelector('.overlay-container').appendChild(selectionBox)
+      
+      magnifier = document.getElementById('magnifier')
+      magnifierCanvas = document.getElementById('magnifierCanvas')
+      magnifierCtx = magnifierCanvas.getContext('2d')
+    }
+
+    // Mouse down - iniciar seleção
+    document.addEventListener('mousedown', (e) => {
+      isSelecting = true
+      startX = e.clientX
+      startY = e.clientY
+      
+      initElements()
+      updateSelectionBox(e.clientX, e.clientY)
+      showMagnifier(e.clientX, e.clientY)
+    })
+
+    // Mouse move - atualizar seleção
+    document.addEventListener('mousemove', (e) => {
+      if (isSelecting && selectionBox) {
+        updateSelectionBox(e.clientX, e.clientY)
+        updateDimensions(e.clientX, e.clientY)
+        showMagnifier(e.clientX, e.clientY)
+      }
+    })
+
+    // Mouse up - finalizar seleção
+    document.addEventListener('mouseup', (e) => {
+      if (isSelecting && selectionBox) {
+        const rect = selectionBox.getBoundingClientRect()
+        
+        // Verificar se a área é muito pequena
+        if (rect.width < 10 || rect.height < 10) {
+          cancelSelection()
+          return
+        }
+        
+        captureArea({
+          x: Math.round(rect.left),
+          y: Math.round(rect.top),
+          width: Math.round(rect.width),
+          height: Math.round(rect.height)
+        })
+      }
+    })
+
+    // Atualizar posição e tamanho da caixa de seleção
+    function updateSelectionBox(currentX, currentY) {
+      if (!selectionBox) return
+
+      const left = Math.min(startX, currentX)
+      const top = Math.min(startY, currentY)
+      const width = Math.abs(currentX - startX)
+      const height = Math.abs(currentY - startY)
+
+      selectionBox.style.left = left + 'px'
+      selectionBox.style.top = top + 'px'
+      selectionBox.style.width = width + 'px'
+      selectionBox.style.height = height + 'px'
+    }
+
+    // Atualizar dimensões exibidas
+    function updateDimensions(currentX, currentY) {
+      const width = Math.abs(currentX - startX)
+      const height = Math.abs(currentY - startY)
+      document.getElementById('dimensions').textContent = `${width} x ${height} px`
+    }
+
+    // Mostrar lupa
+    function showMagnifier(x, y) {
+      if (!magnifier || !magnifierCanvas) return
+      
+      magnifier.style.display = 'block'
+      magnifier.style.left = (x + 20) + 'px'
+      magnifier.style.top = (y - 100) + 'px'
+      
+      // Capturar área ao redor do cursor para a lupa
+      // Nota: Em uma implementação real, você capturaria a tela aqui
+      magnifierCtx.fillStyle = '#f0f0f0'
+      magnifierCtx.fillRect(0, 0, 200, 200)
+      magnifierCtx.fillStyle = '#333'
+      magnifierCtx.font = '12px Arial'
+      magnifierCtx.fillText('Cursor', 90, 100)
+    }
+
+    // Esconder lupa
+    function hideMagnifier() {
+      if (magnifier) {
+        magnifier.style.display = 'none'
+      }
+    }
+
+    // Capturar área selecionada
+    async function captureArea(area) {
+      try {
+        hideMagnifier()
+        
+        const result = await window.electronAPI.captureArea(area)
+        if (result.success) {
+          await analyzeImage(result.data)
+        } else {
+          console.error('Erro na captura:', result.error)
+          showError('Erro na captura: ' + result.error)
+        }
+      } catch (error) {
+        console.error('Erro ao capturar área:', error)
+        showError('Erro ao capturar área: ' + error.message)
+      }
+    }
+
+    // Capturar tela inteira
+    async function captureFullScreen() {
+      try {
+        hideMagnifier()
+        
+        const result = await window.electronAPI.captureScreen()
+        if (result.success) {
+          await analyzeImage(result.data)
+        } else {
+          console.error('Erro na captura:', result.error)
+          showError('Erro na captura: ' + result.error)
+        }
+      } catch (error) {
+        console.error('Erro ao capturar tela:', error)
+        showError('Erro ao capturar tela: ' + error.message)
+      }
+    }
+
+    // Analisar imagem
+    async function analyzeImage(imageData) {
+      try {
+        const response = await window.electronAPI.apiRequest('/api/analyze', {
+          method: 'POST',
+          body: JSON.stringify({
+            image: imageData,
+            mode: 'quick' // Modo rápido por padrão
+          })
+        })
+
+        if (response.success) {
+          // Fechar overlay e mostrar resultado
+          window.electronAPI.closeOverlay()
+          console.log('Análise concluída:', response.data)
+        } else {
+          showError('Erro na análise: ' + response.error)
+        }
+      } catch (error) {
+        console.error('Erro na análise:', error)
+        showError('Erro na análise: ' + error.message)
+      }
+    }
+
+    // Mostrar erro
+    function showError(message) {
+      const errorDiv = document.createElement('div')
+      errorDiv.style.cssText = `
+        position: fixed;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        background: rgba(239, 68, 68, 0.9);
+        color: white;
+        padding: 16px 24px;
+        border-radius: 8px;
+        font-size: 14px;
+        font-weight: 500;
+        z-index: 10000;
+        backdrop-filter: blur(10px);
+        border: 1px solid rgba(255, 255, 255, 0.2);
+      `
+      errorDiv.textContent = message
+      document.body.appendChild(errorDiv)
+      
+      setTimeout(() => {
+        document.body.removeChild(errorDiv)
+      }, 3000)
+    }
+
+    // Cancelar seleção
+    function cancelSelection() {
+      hideMagnifier()
+      window.electronAPI.closeOverlay()
+    }
+
+    // ESC para cancelar
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        cancelSelection()
+      }
+    })
+
+    // Prevenir contexto menu
+    document.addEventListener('contextmenu', (e) => {
+      e.preventDefault()
+    })
+
+    // Prevenir seleção de texto
+    document.addEventListener('selectstart', (e) => {
+      e.preventDefault()
+    })
+  </script>
+</body>
+</html>
