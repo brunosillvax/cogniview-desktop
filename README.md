@@ -190,7 +190,7 @@ Este projeto está licenciado sob a Licença MIT - veja o arquivo [LICENSE](LICE
 
 ## 👨‍💻 Autor
 
-**Bruno** - [@seu-usuario](https://github.com/seu-usuario)
+**Bruno** - [@brunosillvax](https://github.com/seu-usuario)
 
 ## 🙏 Agradecimentos
 
